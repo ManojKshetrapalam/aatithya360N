@@ -1,0 +1,412 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  OPERATIONS
+  SALES
+  CUSTOMER
+  AFFILIATE
+  VENDOR
+  EDITOR
+}
+
+enum KYCStatus {
+  PENDING
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum LeadStatus {
+  NEW
+  IN_PROGRESS
+  QUOTED
+  FOLLOW_UP
+  CONVERTED
+  LOST
+}
+
+enum LeadSource {
+  PACKAGE_ENQUIRY
+  HOTEL_ENQUIRY
+  CUSTOM_ITINERARY
+  CALLBACK_REQUEST
+  AFFILIATE_SIGNUP
+  VENDOR_SIGNUP
+  NEWSLETTER
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String?
+  name          String
+  phone         String?
+  role          UserRole       @default(CUSTOMER)
+  isVerified    Boolean        @default(false)
+  googleId      String?        @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  // Role profiles
+  vendorProfile     VendorProfile?
+  affiliateProfile  AffiliateProfile?
+  
+  // Relations
+  customerBookings  TourBooking[]      @relation("CustomerBookings")
+  hotelBookings     HotelBooking[]     @relation("CustomerHotelBookings")
+  assignedLeads     Lead[]             @relation("AssignedSales")
+  blogPosts         BlogPost[]         @relation("AuthorPosts")
+  leadNotes         LeadNote[]
+}
+
+model VendorProfile {
+  id              String         @id @default(uuid())
+  userId          String         @unique
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName     String
+  businessType    String         // HOTEL, TRANSPORT, ACTIVITIES, COMBINED
+  gstin           String?
+  address         String
+  isVerified      Boolean        @default(false)
+  kycStatus       KYCStatus      @default(PENDING)
+  kycDocuments    Json?          // Dynamic verification documents object
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  hotels          Hotel[]
+}
+
+model AffiliateProfile {
+  id              String         @id @default(uuid())
+  userId          String         @unique
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referralCode    String         @unique
+  customLink      String?
+  kycStatus       KYCStatus      @default(PENDING)
+  panCard         String?
+  bankAccount     Json?          // Bank account details (Encrypted fields)
+  commissionRate  Decimal        @default(5.00) // Percentage per booking attribution
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  referrals       TourBooking[]  @relation("AffiliateBookings")
+  payouts         AffiliatePayout[]
+}
+
+model Destination {
+  id              String         @id @default(uuid())
+  slug            String         @unique
+  name            String
+  description     String         @db.Text
+  coverImage      String
+  images          String[]
+  isFeatured      Boolean        @default(false)
+  seoTitle        String?
+  seoDescription  String?
+  schemaData      Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  packages        TourPackage[]
+  hotels          Hotel[]
+}
+
+model TourPackage {
+  id              String         @id @default(uuid())
+  destinationId   String
+  destination     Destination    @relation(fields: [destinationId], references: [id])
+  slug            String         @unique
+  title           String
+  subtitle        String
+  description     String         @db.Text
+  durationDays    Int
+  durationNights  Int
+  priceBase       Decimal        // Recommended Retail Price
+  priceSale       Decimal        // Actual booking price
+  gstRate         Decimal        @default(5.00) // Indian GST rate for tour operators
+  coverImage      String
+  images          String[]
+  highlights      String[]
+  inclusions      String[]
+  exclusions      String[]
+  itineraryDraft  Json           // Comprehensive day-by-day JSON format
+  isFeatured      Boolean        @default(false)
+  seoTitle        String?
+  seoDescription  String?
+  schemaData      Json?          // JSON-LD dynamic block
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  dates           TourPackageDate[]
+  bookings        TourBooking[]
+}
+
+model TourPackageDate {
+  id              String         @id @default(uuid())
+  packageId       String
+  package         TourPackage    @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  startDate       DateTime
+  endDate         DateTime
+  capacity        Int
+  bookedCount     Int            @default(0)
+  priceOverride   Decimal?       // Seasonal adjustment overrides
+  status          String         @default("AVAILABLE") // AVAILABLE, SOLD_OUT, CLOSED
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  bookings        TourBooking[]
+}
+
+model Hotel {
+  id              String         @id @default(uuid())
+  vendorProfileId String
+  vendor          VendorProfile  @relation(fields: [vendorProfileId], references: [id])
+  destinationId   String
+  destination     Destination    @relation(fields: [destinationId], references: [id])
+  slug            String         @unique
+  name            String
+  description     String         @db.Text
+  stars           Int            @default(3)
+  address         String
+  amenities       String[]
+  coverImage      String
+  images          String[]
+  isFeatured      Boolean        @default(false)
+  seoTitle        String?
+  seoDescription  String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  rooms           RoomType[]
+  bookings        HotelBooking[]
+}
+
+model RoomType {
+  id              String         @id @default(uuid())
+  hotelId         String
+  hotel           Hotel          @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  name            String
+  description     String         @db.Text
+  basePrice       Decimal
+  capacityAdults  Int
+  capacityChildren Int
+  bedType         String
+  inventoryTotal  Int
+  amenities       String[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  availabilities  RoomAvailability[]
+  bookings        HotelBooking[]
+}
+
+model RoomAvailability {
+  id              String         @id @default(uuid())
+  roomTypeId      String
+  roomType        RoomType       @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  date            DateTime
+  priceOverride   Decimal?       // Seasonal pricing
+  inventoryBooked Int            @default(0)
+  status          String         @default("AVAILABLE") // AVAILABLE, BLOCKED
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([roomTypeId, date])
+}
+
+model TourBooking {
+  id              String         @id @default(uuid())
+  bookingNo       String         @unique // Formatted as AAT-T-YYYYMMDD-XXXX
+  packageId       String
+  package         TourPackage    @relation(fields: [packageId], references: [id])
+  dateId          String
+  packageDate     TourPackageDate @relation(fields: [dateId], references: [id])
+  customerId      String
+  customer        User           @relation("CustomerBookings", fields: [customerId], references: [id])
+  affiliateId     String?
+  affiliate       AffiliateProfile? @relation("AffiliateBookings", fields: [affiliateId], references: [id])
+  
+  status          BookingStatus  @default(PENDING_PAYMENT)
+  travelerCount   Int
+  travelerDetails Json           // Full details of all travelers
+  addOns          Json?          // Insurance, Airport pick, premium meals config
+  
+  // Finance & Taxes (INR GST splits)
+  totalAmount     Decimal        // Base gross sum
+  gstAmount       Decimal        // Tax calculated at tour package rate
+  discountAmount  Decimal        @default(0.00)
+  payableAmount   Decimal        // totalAmount + gstAmount - discountAmount
+  commissionEarned Decimal       @default(0.00) // Stored absolute affiliate earnings
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  payments        Payment[]
+}
+
+model HotelBooking {
+  id              String         @id @default(uuid())
+  bookingNo       String         @unique // Formatted as AAT-H-YYYYMMDD-XXXX
+  hotelId         String
+  hotel           Hotel          @relation(fields: [hotelId], references: [id])
+  roomTypeId      String
+  roomType        RoomType       @relation(fields: [roomTypeId], references: [id])
+  customerId      String
+  customer        User           @relation("CustomerHotelBookings", fields: [customerId], references: [id])
+  
+  checkIn         DateTime
+  checkOut        DateTime
+  status          BookingStatus  @default(PENDING_PAYMENT)
+  guestCount      Int
+  guestDetails    Json
+  
+  // Finance & Taxes
+  totalAmount     Decimal
+  gstAmount       Decimal        // Calculated dynamically (12% if < 7500 INR, 18% if >= 7500 INR)
+  discountAmount  Decimal        @default(0.00)
+  payableAmount   Decimal
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  payments        Payment[]
+}
+
+model Payment {
+  id               String         @id @default(uuid())
+  tourBookingId    String?
+  tourBooking      TourBooking?   @relation(fields: [tourBookingId], references: [id])
+  hotelBookingId   String?
+  hotelBooking     HotelBooking?  @relation(fields: [hotelBookingId], references: [id])
+  
+  gateway          String         @default("RAZORPAY")
+  gatewayOrderId   String         @unique
+  gatewayPaymentId String?        @unique
+  gatewaySignature String?
+  amount           Decimal
+  gstAmount        Decimal        @default(0.00)
+  status           PaymentStatus  @default(PENDING)
+  invoiceNo        String?        @unique
+  refundId         String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+}
+
+model Lead {
+  id              String         @id @default(uuid())
+  source          LeadSource
+  status          LeadStatus     @default(NEW)
+  name            String
+  email           String
+  phone           String
+  details         Json           // Structured search variables (PackageId, room style, travel dates, itinerary style)
+  assignedToId    String?
+  assignedSales   User?          @relation("AssignedSales", fields: [assignedToId], references: [id])
+  followUpAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  notes           LeadNote[]
+}
+
+model LeadNote {
+  id              String         @id @default(uuid())
+  leadId          String
+  lead            Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  agentId         String
+  agent           User           @relation(fields: [agentId], references: [id])
+  content         String         @db.Text
+  createdAt       DateTime       @default(now())
+}
+
+model AffiliatePayout {
+  id              String         @id @default(uuid())
+  affiliateId     String
+  affiliate       AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  amount          Decimal
+  payoutDate      DateTime       @default(now())
+  status          String         @default("PENDING") // PENDING, SUCCESS, FAILED
+  transactionRef  String?
+  invoiceNo       String?        @unique
+}
+
+model BlogPost {
+  id              String         @id @default(uuid())
+  slug            String         @unique
+  title           String
+  content         String         @db.Text
+  summary         String         @db.Text
+  coverImage      String
+  seoTitle        String?
+  seoDescription  String?
+  authorId        String
+  author          User           @relation("AuthorPosts", fields: [authorId], references: [id])
+  categoryId      String
+  category        BlogCategory   @relation(fields: [categoryId], references: [id])
+  tags            String[]
+  status          PostStatus     @default(DRAFT)
+  publishedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+model BlogCategory {
+  id              String         @id @default(uuid())
+  slug            String         @unique
+  name            String
+  description     String?        @db.Text
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  posts           BlogPost[]
+}
+
+model Coupon {
+  id              String         @id @default(uuid())
+  code            String         @unique
+  discountType    String         // PERCENTAGE, FLAT
+  value           Decimal
+  minBookingValue Decimal        @default(0.00)
+  maxDiscount     Decimal?
+  startsAt        DateTime
+  endsAt          DateTime
+  isActive        Boolean        @default(true)
+  usageLimit      Int?
+  usageCount      Int            @default(0)
+  createdAt       DateTime       @default(now())
+}
+
+model NewsletterSubscriber {
+  id              String         @id @default(uuid())
+  email           String         @unique
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+}

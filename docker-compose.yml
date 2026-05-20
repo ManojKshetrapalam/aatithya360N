@@ -1,0 +1,108 @@
+version: '3.8'
+
+services:
+  # Database Service
+  postgres:
+    image: postgres:15-alpine
+    container_name: aatithya360_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: aatithya_admin
+      POSTGRES_PASSWORD: aatithya_secure_pass_2026
+      POSTGRES_DB: aatithya360_prod
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aatithya_admin -d aatithya360_prod"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # In-memory Cache & Queue Provider
+  redis:
+    image: redis:7-alpine
+    container_name: aatithya360_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # NestJS API Backend Application
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    container_name: aatithya360_api
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://aatithya_admin:aatithya_secure_pass_2026@postgres:5432/aatithya360_prod?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: aatithya_super_secret_jwt_key_2026
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-mock_google_id}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-mock_google_secret}
+      GOOGLE_CALLBACK_URL: http://api.aatithya360.com/auth/google/callback
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_mock_id}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-mock_rzp_secret}
+      EMAIL_HOST: ${EMAIL_HOST:-smtp.mailgun.org}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_USER: ${EMAIL_USER:-postmaster@aatithya360.com}
+      EMAIL_PASS: ${EMAIL_PASS:-mock_smtp_password}
+      EMAIL_FROM: info@aatithya360.com
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Next.js Web Frontend Application
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    container_name: aatithya360_web
+    restart: always
+    environment:
+      NEXT_PUBLIC_API_URL: http://api.aatithya360.com
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+  # Nginx Gateway Routing Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: aatithya360_nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - certbot_etc:/etc/letsencrypt
+      - certbot_var:/var/lib/letsencrypt
+    depends_on:
+      - web
+      - api
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  certbot_etc:
+    driver: local
+  certbot_var:
+    driver: local
